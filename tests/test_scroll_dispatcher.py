@@ -1,0 +1,141 @@
+"""Unit tests for 60 Hz ScrollDispatcher and StepAnimation cubic ease-out."""
+
+import time
+
+import pytest
+
+from glidescroll.scroll.backends import ScrollBackend
+from glidescroll.scroll.dispatcher import ScrollDispatcher, StepAnimation
+
+
+class MockScrollBackend(ScrollBackend):
+    """Mock backend capturing all injected pixel deltas."""
+
+    def __init__(self) -> None:
+        self.dispatched_deltas: list[float] = []
+        self.reset_count: int = 0
+
+    def scroll_pixels(self, delta_y: float) -> None:
+        self.dispatched_deltas.append(delta_y)
+
+    def reset(self) -> None:
+        self.reset_count += 1
+
+    @property
+    def total_pixels(self) -> float:
+        return sum(self.dispatched_deltas)
+
+
+def test_step_animation_conservation() -> None:
+    """Verify smoothstep ease-in-out accurately conserves total pixels to the exact decimal."""
+    anim = StepAnimation(total_pixels=360.0, duration_sec=0.25)
+    deltas: list[float] = []
+    finished = False
+    dt = 0.01667
+
+    while not finished:
+        delta, finished = anim.tick(dt)
+        deltas.append(delta)
+
+    assert pytest.approx(sum(deltas), abs=1e-5) == 360.0
+    assert len(deltas) >= 10
+
+    # Smoothstep ease-in-out property: velocity peaks in middle and starts/ends gently
+    mid_idx = len(deltas) // 2
+    assert deltas[mid_idx] > deltas[0]
+    assert deltas[mid_idx] > deltas[-1]
+
+
+def test_step_animation_negative_conservation() -> None:
+    """Verify step animation correctly conserves negative upward scroll steps."""
+    anim = StepAnimation(total_pixels=-400.0, duration_sec=0.20)
+    deltas: list[float] = []
+    finished = False
+
+    while not finished:
+        delta, finished = anim.tick(0.01)
+        deltas.append(delta)
+
+    assert pytest.approx(sum(deltas), abs=1e-5) == -400.0
+
+
+def test_scroll_dispatcher_velocity_integration() -> None:
+    """Verify dispatcher integrates velocity smoothly over time."""
+    backend = MockScrollBackend()
+    dispatcher = ScrollDispatcher(backend)
+    dispatcher.start()
+
+    try:
+        # 1200 px/sec for ~100 ms -> should emit ~120 px
+        dispatcher.set_velocity(1200.0)
+        time.sleep(0.12)
+        dispatcher.set_velocity(0.0)
+        time.sleep(0.03)
+
+        assert 80.0 <= backend.total_pixels <= 180.0
+        assert len(backend.dispatched_deltas) >= 4
+    finally:
+        dispatcher.stop(timeout=1.0)
+
+
+def test_scroll_dispatcher_step_animation_emission() -> None:
+    """Verify enqueued step completes and matches requested total pixels."""
+    backend = MockScrollBackend()
+    dispatcher = ScrollDispatcher(backend)
+    dispatcher.start()
+
+    try:
+        dispatcher.enqueue_step(total_pixels=250.0, duration_ms=100)
+        # Wait for animation to finish
+        time.sleep(0.18)
+
+        assert pytest.approx(backend.total_pixels, abs=2.0) == 250.0
+        assert not dispatcher.has_active_work
+    finally:
+        dispatcher.stop(timeout=1.0)
+
+
+def test_scroll_dispatcher_stop_immediately() -> None:
+    """Verify stop_immediately zeroes velocity and clears pending work instantly."""
+    backend = MockScrollBackend()
+    dispatcher = ScrollDispatcher(backend)
+    dispatcher.start()
+
+    try:
+        dispatcher.set_velocity(1000.0)
+        dispatcher.enqueue_step(500.0, duration_ms=500)
+        time.sleep(0.03)
+
+        dispatcher.stop_immediately()
+        time.sleep(0.05)
+
+        assert dispatcher.velocity == 0.0
+        assert not dispatcher.has_active_work
+        assert backend.reset_count >= 1
+
+        delta_count_after_stop = len(backend.dispatched_deltas)
+        time.sleep(0.05)
+        # No new dispatches after stop
+        assert len(backend.dispatched_deltas) == delta_count_after_stop
+    finally:
+        dispatcher.stop(timeout=1.0)
+
+
+def test_scroll_dispatcher_smooth_blink_glide_pacing() -> None:
+    """Verify ScrollDispatcher paces a 160 px / 650 ms blink into >=25 ticks with no tick > 20%."""
+    backend = MockScrollBackend()
+    dispatcher = ScrollDispatcher(backend)
+    dispatcher.start()
+
+    try:
+        dispatcher.enqueue_step(total_pixels=160.0, duration_ms=650)
+        time.sleep(0.75)  # Allow 650 ms animation to complete
+
+        assert pytest.approx(backend.total_pixels, abs=2.0) == 160.0
+        assert len(backend.dispatched_deltas) >= 25
+        max_delta = max(abs(d) for d in backend.dispatched_deltas)
+        assert max_delta <= 160.0 * 0.20  # Under 32 px
+        assert max_delta / 160.0 < 0.20
+        assert not dispatcher.has_active_work
+    finally:
+        dispatcher.stop(timeout=1.0)

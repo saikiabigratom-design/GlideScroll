@@ -1,0 +1,51 @@
+# GlideScroll .gitignore
+
+# Planning & specs (isolated from git commits unless explicitly requested)
+extra/
+
+# Virtual environment
+.venv/
+env/
+venv/
+ENV/
+
+# Python byte code & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build artifacts & distribution
+dist/
+build/
+*.egg-info/
+*.egg
+*.spec
+!packaging/*.spec
+
+# Packaging / binary bundles
+*.exe
+*.zip
+*.tar.gz
+*.whl
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Runtime logs & temp files
+*.log
+*.tmp
+*.bak
+*.part
+*report.json
+*report.txt
