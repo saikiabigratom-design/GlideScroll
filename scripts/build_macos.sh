@@ -13,7 +13,7 @@ cd "$PROJECT_ROOT"
 
 # 1. Clean previous build directories
 echo "[1/4] Cleaning previous builds..."
-rm -rf build/ dist/GlideScroll.app dist/GlideScroll-v1.0-macos.zip
+rm -rf build/ dist/GlideScroll.app dist/GlideScroll-v1.0-macos.zip dist/GlideScroll-v1.0-macos.zip.sha256
 mkdir -p dist
 
 # 2. Run PyInstaller
@@ -28,6 +28,6 @@ cd ..
 
 # 4. Generate SHA-256 checksum
 echo "[4/4] Computing SHA-256..."
-shasum -a 256 "dist/GlideScroll-v1.0-macos.zip" > "dist/GlideScroll-v1.0-macos.zip.sha256"
+(cd dist && shasum -a 256 "GlideScroll-v1.0-macos.zip" > "GlideScroll-v1.0-macos.zip.sha256")
 
 echo "macOS build completed: dist/GlideScroll.app and dist/GlideScroll-v1.0-macos.zip"

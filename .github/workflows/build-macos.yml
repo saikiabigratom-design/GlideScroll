@@ -1,0 +1,58 @@
+name: Build & Verify macOS App
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-macos:
+    name: Build & Verify macOS App
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: |
+          uv python install 3.11
+          uv sync
+
+      - name: Run Ruff Lint Check
+        run: uv run ruff check .
+
+      - name: Run Mypy Type Check
+        run: uv run mypy src
+
+      - name: Run Unit & Integration Tests (Headless)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run pytest -v
+
+      - name: Build macOS App Bundle & Archive
+        run: |
+          chmod +x scripts/build_macos.sh
+          ./scripts/build_macos.sh
+
+      - name: Verify Compiled macOS App (Headless Self-Check)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          chmod +x dist/GlideScroll.app/Contents/MacOS/GlideScroll
+          ./dist/GlideScroll.app/Contents/MacOS/GlideScroll --self-check
+
+      - name: Upload macOS Distribution Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlideScroll-macos-arm64
+          path: |
+            dist/GlideScroll-v1.0-macos.zip
+            dist/GlideScroll-v1.0-macos.zip.sha256
+          if-no-files-found: error
