@@ -1,6 +1,7 @@
 """Unit tests for CameraManager and VisionWorker lifecycle, mutual exclusion, and recovery."""
 
 import time
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +14,15 @@ from glidescroll.vision.camera import CameraManager
 from glidescroll.vision.pinch_detector import HandPinchDetector, PinchFrameResult
 from glidescroll.vision.preprocessing import FrameEnhancer
 from glidescroll.vision.worker import VisionWorker
+
+
+def _wait_until(predicate: Callable[[], bool], timeout: float = 1.5, interval: float = 0.02) -> None:
+    """Poll predicate until True or timeout elapses."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(interval)
 
 
 def test_camera_manager_open_warmup_and_release() -> None:
@@ -99,19 +109,19 @@ def test_vision_worker_mutual_exclusion_and_pause_release() -> None:
     try:
         # 1. Switch to PINCH mode
         worker.set_mode(AppMode.PINCH)
-        time.sleep(0.08)
+        _wait_until(lambda: mock_pinch.load.call_count >= 1)
         assert mock_pinch.load.call_count >= 1
         assert mock_blink.load.call_count == 0
 
         # 2. Switch to BLINK mode (mutual exclusion: pinch.close() called before blink.load())
         worker.set_mode(AppMode.BLINK)
-        time.sleep(0.08)
+        _wait_until(lambda: mock_pinch.close.called and mock_blink.load.call_count >= 1)
         mock_pinch.close.assert_called()
         assert mock_blink.load.call_count >= 1
 
         # 3. Switch to PAUSED (hardware release: camera.release() called, both closed)
         worker.set_mode(AppMode.PAUSED)
-        time.sleep(0.12)
+        _wait_until(lambda: mock_camera.release.called and mock_blink.close.called)
         mock_camera.release.assert_called()
         mock_blink.close.assert_called()
 
@@ -149,11 +159,7 @@ def test_vision_worker_camera_busy_transition() -> None:
     try:
         worker.set_mode(AppMode.PINCH)
         # Poll up to 3.0s for 10 loop cycles with failed reads (tolerates CI VM timer jitter)
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            if worker.mode == AppMode.CAMERA_BUSY and on_busy.called:
-                break
-            time.sleep(0.02)
+        _wait_until(lambda: worker.mode == AppMode.CAMERA_BUSY and bool(on_busy.called), timeout=3.0)
 
         assert worker.mode == AppMode.CAMERA_BUSY
         assert on_busy.call_count >= 1
@@ -202,7 +208,7 @@ def test_vision_worker_preview_tap() -> None:
 
     try:
         worker.set_mode(AppMode.PINCH)
-        time.sleep(0.1)
+        _wait_until(lambda: len(preview_frames) >= 1)
 
         assert len(preview_frames) >= 1
         frame, res, metrics = preview_frames[0]
@@ -289,11 +295,12 @@ def test_vision_worker_rapid_mode_switching_stress() -> None:
         assert worker.exception is None
 
         # Verify clean resumption
+        prev_calls = mock_pinch.process_frame.call_count
         worker.set_mode(AppMode.PINCH)
-        time.sleep(0.08)
+        _wait_until(lambda: mock_pinch.process_frame.call_count > prev_calls)
         assert worker.is_alive() is True
         assert worker.exception is None
-        assert mock_pinch.process_frame.call_count >= 1
+        assert mock_pinch.process_frame.call_count > prev_calls
 
     finally:
         worker.stop(timeout=1.0)

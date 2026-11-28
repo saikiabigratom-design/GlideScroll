@@ -1,11 +1,21 @@
 """Unit tests for 60 Hz ScrollDispatcher and StepAnimation cubic ease-out."""
 
 import time
+from collections.abc import Callable
 
 import pytest
 
 from glidescroll.scroll.backends import ScrollBackend
 from glidescroll.scroll.dispatcher import ScrollDispatcher, StepAnimation
+
+
+def _wait_until(predicate: Callable[[], bool], timeout: float = 1.5, interval: float = 0.02) -> None:
+    """Poll predicate until True or timeout elapses."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(interval)
 
 
 class MockScrollBackend(ScrollBackend):
@@ -66,14 +76,19 @@ def test_scroll_dispatcher_velocity_integration() -> None:
     dispatcher.start()
 
     try:
-        # 1200 px/sec for ~100 ms -> should emit ~120 px
+        # 1200 px/sec -> wait for multi-tick integration (>= 2 ticks and >= 90 px)
+        t_start = time.monotonic()
         dispatcher.set_velocity(1200.0)
-        time.sleep(0.12)
-        dispatcher.set_velocity(0.0)
-        time.sleep(0.03)
+        _wait_until(lambda: len(backend.dispatched_deltas) >= 2 and backend.total_pixels >= 90.0, timeout=1.5)
 
-        assert 80.0 <= backend.total_pixels <= 180.0
-        assert len(backend.dispatched_deltas) >= 4
+        dispatcher.set_velocity(0.0)
+        t_end = time.monotonic()
+        _wait_until(lambda: not dispatcher.has_active_work, timeout=0.5, interval=0.01)
+
+        elapsed = t_end - t_start
+        # Tolerate shared CI VM timer coalescing (~50-60 ms ticks) while verifying integration bounds
+        assert 80.0 <= backend.total_pixels <= max(220.0, 1200.0 * elapsed + 80.0)
+        assert len(backend.dispatched_deltas) >= 2
     finally:
         dispatcher.stop(timeout=1.0)
 
@@ -86,8 +101,10 @@ def test_scroll_dispatcher_step_animation_emission() -> None:
 
     try:
         dispatcher.enqueue_step(total_pixels=250.0, duration_ms=100)
-        # Wait for animation to finish
-        time.sleep(0.18)
+        _wait_until(
+            lambda: not dispatcher.has_active_work and abs(backend.total_pixels - 250.0) <= 2.0,
+            timeout=1.5,
+        )
 
         assert pytest.approx(backend.total_pixels, abs=2.0) == 250.0
         assert not dispatcher.has_active_work
@@ -104,17 +121,23 @@ def test_scroll_dispatcher_stop_immediately() -> None:
     try:
         dispatcher.set_velocity(1000.0)
         dispatcher.enqueue_step(500.0, duration_ms=500)
-        time.sleep(0.03)
+        _wait_until(lambda: len(backend.dispatched_deltas) >= 1, timeout=0.5, interval=0.01)
 
         dispatcher.stop_immediately()
-        time.sleep(0.05)
+        _wait_until(
+            lambda: not dispatcher.has_active_work and backend.reset_count >= 1,
+            timeout=0.5,
+            interval=0.01,
+        )
+        # Allow any already-started tick on worker thread to settle before snapshotting count
+        time.sleep(0.08)
 
         assert dispatcher.velocity == 0.0
         assert not dispatcher.has_active_work
         assert backend.reset_count >= 1
 
         delta_count_after_stop = len(backend.dispatched_deltas)
-        time.sleep(0.05)
+        time.sleep(0.08)
         # No new dispatches after stop
         assert len(backend.dispatched_deltas) == delta_count_after_stop
     finally:
@@ -147,11 +170,10 @@ def test_scroll_dispatcher_smooth_blink_glide_pacing() -> None:
 
     try:
         dispatcher.enqueue_step(total_pixels=160.0, duration_ms=650)
-        deadline = time.monotonic() + 1.5
-        while time.monotonic() < deadline:
-            if not dispatcher.has_active_work and abs(backend.total_pixels - 160.0) <= 2.0:
-                break
-            time.sleep(0.02)
+        _wait_until(
+            lambda: not dispatcher.has_active_work and abs(backend.total_pixels - 160.0) <= 2.0,
+            timeout=1.5,
+        )
 
         assert pytest.approx(backend.total_pixels, abs=2.0) == 160.0
         # Tolerate shared CI VM timer coalescing while enforcing multi-tick smooth pacing

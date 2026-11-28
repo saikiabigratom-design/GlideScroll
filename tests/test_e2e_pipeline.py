@@ -10,6 +10,7 @@ Covers:
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -41,6 +42,15 @@ class E2EMockScrollBackend(ScrollBackend):
 
     def reset(self) -> None:
         self.resets += 1
+
+
+def _wait_until(predicate: Callable[[], bool], timeout: float = 1.5, interval: float = 0.01) -> None:
+    """Poll predicate until True or timeout elapses."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(interval)
 
 
 def test_e2e_full_pinch_and_blink_pipeline(tmp_path: Path) -> None:
@@ -78,7 +88,7 @@ def test_e2e_full_pinch_and_blink_pipeline(tmp_path: Path) -> None:
         )
         controller._handle_pinch_result(pinch_res)
         assert controller.scroll_dispatcher.velocity == 1200.0
-        time.sleep(0.06)  # Allow ~3 ticks of 60Hz dispatcher
+        _wait_until(lambda: len(backend.dispatched) > 0 and sum(backend.dispatched) > 0)
         assert len(backend.dispatched) > 0
         assert sum(backend.dispatched) > 0
 
@@ -113,7 +123,7 @@ def test_e2e_full_pinch_and_blink_pipeline(tmp_path: Path) -> None:
         )
         backend.dispatched.clear()
         controller._handle_blink_result(blink_res)
-        time.sleep(0.12)  # Allow cubic ease-out steps to animate
+        _wait_until(lambda: len(backend.dispatched) > 0 and sum(backend.dispatched) > 0)
         assert len(backend.dispatched) > 0
         assert sum(backend.dispatched) > 0
 
@@ -129,7 +139,7 @@ def test_e2e_full_pinch_and_blink_pipeline(tmp_path: Path) -> None:
         )
         backend.dispatched.clear()
         controller._handle_blink_result(blink_up_res)
-        time.sleep(0.12)
+        _wait_until(lambda: len(backend.dispatched) > 0 and sum(backend.dispatched) < 0)
         assert len(backend.dispatched) > 0
         assert sum(backend.dispatched) < 0
 

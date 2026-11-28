@@ -75,7 +75,9 @@ def test_stoppable_worker_clean_shutdown() -> None:
     """Verify worker terminates cleanly within timeout."""
     worker = DummyWorker()
     worker.start()
-    time.sleep(0.03)
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline and worker.count == 0:
+        time.sleep(0.005)
 
     assert worker.count > 0
     clean = worker.stop(timeout=1.0)

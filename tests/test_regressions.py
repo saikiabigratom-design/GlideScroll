@@ -66,9 +66,15 @@ class Reg03Worker(StoppableWorker):
 
 def test_reg_03_deterministic_worker_thread_shutdown() -> None:
     """REG-03: Verify background worker terminates within timeout and joins cleanly."""
+    import time
+
     worker = Reg03Worker()
     worker.start()
     assert worker.is_alive()
+
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline and worker.count == 0:
+        time.sleep(0.005)
 
     # Request stop and verify deterministic shutdown within 1.0s
     stopped = worker.stop(timeout=1.0)
