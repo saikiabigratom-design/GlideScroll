@@ -18,7 +18,7 @@
 **GlideScroll** is a lightweight, background desktop application that turns your standard laptop webcam into a hands-free, touchless vertical scrolling controller.
 
 - **100% On-Device & Private:** All computer vision processing runs locally via MediaPipe Vision Tasks. Zero webcam frames, images, or telemetry ever leave your machine.
-- **Instant Hardware LED Off:** Pausing releases the webcam handle immediately ($< 500\text{ ms}$), completely turning off the camera indicator light.
+- **Instant Hardware LED Off:** Pausing releases the webcam handle immediately (< 500 ms), completely turning off the camera indicator light.
 - **Two Expressive Modes:**
   - **Hand Pinch Mode:** Continuous virtual joystick scrolling. Pinch your thumb and index finger together to grab the page, then move up or down to scroll smoothly.
   - **Blink Mode:** Discrete reading scroll. Deliberate slow blinks glide down a few lines gently; quick double-blinks scroll up.
@@ -53,10 +53,10 @@ GlideScroll registers system-wide global hotkeys so you can toggle modes from an
 | Action | Windows Hotkey | macOS Hotkey | Description |
 | :--- | :---: | :---: | :--- |
 | **Hand Pinch Mode** | `Ctrl + Shift + 1` | `Cmd + Shift + 1` | Pinch thumb & index to grab; move hand up/down to glide. |
-| **Blink Mode** | `Ctrl + Shift + 2` | `Cmd + Shift + 2` | Slow blink ($\sim 250\text{--}800\text{ ms}$) scrolls down; double-blink scrolls up. |
+| **Blink Mode** | `Ctrl + Shift + 2` | `Cmd + Shift + 2` | Slow blink (~250–800 ms) scrolls down; double-blink scrolls up. |
 | **Pause / Resume** | `Ctrl + Shift + P` | `Cmd + Shift + P` | Instantly releases camera (LED turns off) or resumes previous mode. |
 
-> Hotkeys can be customized at any time in **Tray Icon $\rightarrow$ Settings $\rightarrow$ Hotkeys**.
+> Hotkeys can be customized at any time in **Tray Icon → Settings → Hotkeys**.
 
 ### Floating Status Pill Legend
 
@@ -87,7 +87,7 @@ GlideScroll uses [uv](https://github.com/astral-sh/uv) for fast, deterministic P
 ### 2. Clone & Sync Dependencies
 ```bash
 git clone https://github.com/saikiabigratom-design/GlideScroll.git
-cd glidescroll
+cd GlideScroll
 
 # Create venv and install all dependencies (including dev and test)
 uv sync
@@ -145,7 +145,7 @@ GlideScroll includes full native macOS support via PySide6, `pynput` with Darwin
 ```bash
 # 1. Clone repository and install dependencies
 git clone https://github.com/saikiabigratom-design/GlideScroll.git
-cd glidescroll
+cd GlideScroll
 uv sync
 
 # 2. Run macOS build automation script
@@ -162,10 +162,10 @@ On macOS, GlideScroll requires two standard user privacy permissions:
 
 1. **Camera Access (`NSCameraUsageDescription`):**
    - On first launch, macOS will present: *"GlideScroll would like to access the camera"*. Click **Allow**.
-   - If prompted or skipped, configure under **System Settings $\rightarrow$ Privacy & Security $\rightarrow$ Camera $\rightarrow$ GlideScroll [ON]**.
+   - If prompted or skipped, configure under **System Settings → Privacy & Security → Camera → GlideScroll [ON]**.
 2. **Accessibility Access (`AXIsProcessTrusted`):**
    - Required for global hotkey listening (`pynput`) and synthetic mouse wheel scrolling (`CGEventCreateScrollWheelEvent2`).
-   - Open **System Settings $\rightarrow$ Privacy & Security $\rightarrow$ Accessibility** and toggle **GlideScroll [ON]**.
+   - Open **System Settings → Privacy & Security → Accessibility** and toggle **GlideScroll [ON]**.
 
 ### Verification Checklist on macOS Hardware
 - [ ] Application starts without a Dock icon (`LSUIElement=true` in `Info.plist`), appearing cleanly in the macOS Menu Bar.
@@ -184,33 +184,39 @@ GlideScroll is architected around isolated, single-responsibility components:
 src/glidescroll/
 ├── cli.py                     # Headless interactive terminal test harness
 ├── main.py                    # Application entry point & Qt bootstrapping
-├── assets/                    # Icon assets (.ico, .icns, .png)
+├── assets/                    # Icon assets (.ico, .png) and MediaPipe task models
 ├── core/
-│   ├── models.py              # Enums, dataclasses, telemetry contracts
-│   ├── config.py              # Thread-safe %APPDATA%/GlideScroll/config.json store
 │   ├── calibration.py         # Robust median/IQR gesture calibration math
-│   └── orchestrator.py        # Central controller coordinating vision & scroll
+│   ├── config.py              # Thread-safe %APPDATA%/GlideScroll/config.json store
+│   ├── controller.py          # Central orchestrator coordinating vision, scroll, & FSM
+│   ├── diagnostics.py         # Health metrics, framerate tracking, & worker lifecycles
+│   ├── logging_setup.py       # Rotating file logging setup
+│   └── models.py              # Enums, dataclasses, & telemetry contracts
 ├── platform/
+│   ├── hotkeys.py             # Cross-platform global hotkey manager via pynput
 │   ├── lifecycle.py           # Sleep/wake, display geometry, & camera contention monitor
-│   └── permissions.py         # OS camera & accessibility permission helpers
+│   ├── permissions.py         # OS camera & accessibility permission helpers
+│   └── timer.py               # High-resolution system timer utilities for 60 Hz pacing
 ├── scroll/
 │   ├── backends.py            # Win32 (SendInput) & Quartz (CGEvent) scroll implementations
 │   └── dispatcher.py          # 60 Hz smoothstep interpolated scroll pacer
 ├── ui/
 │   ├── app.py                 # PySide6 application lifecycle coordinator
+│   ├── bridge.py              # Qt Signal/Slot bridge connecting controller to GUI
 │   ├── camera_preview.py      # Real-time mirrored webcam preview with gesture overlays
 │   ├── preflight_dialog.py    # First-run hardware & permissions check
 │   ├── settings_dialog.py     # Live tray settings dialog with config hot-reload
+│   ├── setup_wizard.py        # Interactive live-preview setup & coaching wizard
 │   ├── status_pill.py         # Click-through floating status pill widget
 │   ├── tray.py                # System tray icon and context menu
-│   ├── user_guide_dialog.py   # Quick-start visual user guide
-│   └── wizard_dialog.py       # Interactive live-preview setup & coaching wizard
+│   └── user_guide_dialog.py   # Quick-start visual user guide
 └── vision/
-    ├── camera.py              # OpenCV VideoCapture wrapper with warm-up & reconnect
-    ├── enhancer.py            # Adaptive CLAHE low-light boost & Laplacian sharpness
-    ├── models.py              # ModelAssetManager (MediaPipe Task model fetcher & verifier)
-    ├── hand_detector.py       # Palm-normalized pinch detector with blur grace window
     ├── blink_detector.py      # Bilateral eye-closure meter & head-pose suppression
+    ├── camera.py              # OpenCV VideoCapture wrapper with warm-up & reconnect
+    ├── models.py              # ModelAssetManager (MediaPipe Task model fetcher & verifier)
+    ├── pinch_detector.py      # Palm-normalized pinch detector with OneEuroFilter
+    ├── preprocessing.py       # Adaptive CLAHE low-light boost & Laplacian sharpness
+    ├── signals.py             # One-Euro filter, hysteresis gates, & head pose math
     └── worker.py              # Background camera & vision inference thread
 ```
 
