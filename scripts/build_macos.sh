@@ -18,7 +18,7 @@ mkdir -p dist
 
 # 2. Run PyInstaller
 echo "[2/4] Compiling macOS bundle via PyInstaller..."
-uv run pyinstaller --noconfirm --clean packaging/glidescroll_macos.spec
+uv run --all-extras pyinstaller --noconfirm --clean packaging/glidescroll_macos.spec
 
 # 3. Create zip archive
 echo "[3/4] Creating distribution archive..."
