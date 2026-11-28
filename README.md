@@ -11,6 +11,10 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/demo.gif" alt="GlideScroll Demo — Hand Pinch, Smooth Blink Mode, and Instant Camera Pause" width="760" />
+</p>
+
 ---
 
 ## Overview
