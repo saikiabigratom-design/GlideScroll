@@ -79,7 +79,12 @@ module = [
     "mediapipe.*",
     "pyautogui.*",
     "pynput.*",
+    "Quartz",
     "Quartz.*",
+    "ApplicationServices",
+    "ApplicationServices.*",
+    "AVFoundation",
+    "AVFoundation.*",
     "AppKit.*",
     "objc.*",
 ]

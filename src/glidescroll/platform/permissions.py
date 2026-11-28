@@ -14,7 +14,7 @@ def check_accessibility_permission() -> tuple[bool, str]:
     """Check OS accessibility / input monitoring permissions."""
     if sys.platform == "darwin":
         try:
-            from ApplicationServices import AXIsProcessTrusted  # type: ignore[import-not-found]
+            from ApplicationServices import AXIsProcessTrusted
 
             if bool(AXIsProcessTrusted()):
                 return True, "macOS Accessibility permission granted."
@@ -35,7 +35,7 @@ def check_camera_permission(camera_index: int = 0) -> tuple[bool, str]:
     """Check camera device availability and OS privacy permissions."""
     if sys.platform == "darwin":
         try:
-            from AVFoundation import (  # type: ignore[import-not-found]
+            from AVFoundation import (
                 AVAuthorizationStatusAuthorized,
                 AVCaptureDevice,
                 AVMediaTypeVideo,

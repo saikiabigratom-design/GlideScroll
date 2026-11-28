@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,10 @@ class Win32ScrollBackend:
 
         self._ctypes = ctypes
         self._wintypes = wintypes
-        self._user32 = ctypes.windll.user32
+        windll: Any = getattr(ctypes, "windll", None)
+        if windll is None:
+            raise RuntimeError("Win32ScrollBackend is only supported on Windows.")
+        self._user32: Any = windll.user32
 
         # Structure definitions
         ulong_ptr = ctypes.c_ulonglong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_ulong

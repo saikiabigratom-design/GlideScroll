@@ -29,7 +29,7 @@ def is_accessibility_trusted() -> bool:
     if sys.platform != "darwin":
         return True
     try:
-        from ApplicationServices import AXIsProcessTrusted  # type: ignore[import-not-found]
+        from ApplicationServices import AXIsProcessTrusted
 
         return bool(AXIsProcessTrusted())
     except Exception as exc:
