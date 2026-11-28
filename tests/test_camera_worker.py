@@ -148,8 +148,12 @@ def test_vision_worker_camera_busy_transition() -> None:
 
     try:
         worker.set_mode(AppMode.PINCH)
-        # Give enough time for 10 loop cycles with failed reads
-        time.sleep(0.6)
+        # Poll up to 3.0s for 10 loop cycles with failed reads (tolerates CI VM timer jitter)
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if worker.mode == AppMode.CAMERA_BUSY and on_busy.called:
+                break
+            time.sleep(0.02)
 
         assert worker.mode == AppMode.CAMERA_BUSY
         assert on_busy.call_count >= 1
