@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,46 @@ logger = logging.getLogger(__name__)
 # Key landmark indices for eyes in MediaPipe 478-point face mesh
 LEFT_EYE_INDICES = [33, 133, 159, 145, 153, 144]
 RIGHT_EYE_INDICES = [362, 263, 386, 374, 380, 373]
+
+
+def _eye_ear_closure(landmarks: list[Any], outer_idx: int, inner_idx: int, top_idx: int, bottom_idx: int) -> float | None:
+    """Compute normalized [0, 1] geometric eye closure from Eye Aspect Ratio (EAR)."""
+    max_idx = max(outer_idx, inner_idx, top_idx, bottom_idx)
+    if len(landmarks) <= max_idx:
+        return None
+    horiz = math.hypot(
+        float(landmarks[outer_idx].x) - float(landmarks[inner_idx].x),
+        float(landmarks[outer_idx].y) - float(landmarks[inner_idx].y),
+    )
+    if horiz < 1e-4:
+        return None
+    vert = math.hypot(
+        float(landmarks[top_idx].x) - float(landmarks[bottom_idx].x),
+        float(landmarks[top_idx].y) - float(landmarks[bottom_idx].y),
+    )
+    ear = vert / horiz
+    # Open eyes typically yield EAR >= 0.22; closed eyes collapse below ~0.12
+    return min(1.0, max(0.0, (0.22 - ear) / (0.22 - 0.08)))
+
+
+def compute_bilateral_blink_score(
+    landmarks: list[Any] | None,
+    left_blendshape: float,
+    right_blendshape: float,
+) -> float:
+    """Fuse MediaPipe blendshape scores with geometric EAR while rejecting single-eye winks."""
+    left_closure = float(left_blendshape)
+    right_closure = float(right_blendshape)
+
+    if landmarks:
+        ear_l = _eye_ear_closure(landmarks, 33, 133, 159, 145)
+        ear_r = _eye_ear_closure(landmarks, 362, 263, 386, 374)
+        if ear_l is not None and ear_r is not None:
+            left_closure = max(left_closure, ear_l)
+            right_closure = max(right_closure, ear_r)
+
+    # Bilateral min rejects single-eye winks cleanly while catching dim-light bilateral blinks
+    return min(1.0, max(0.0, min(left_closure, right_closure)))
 
 
 @dataclass(slots=True)
@@ -243,9 +284,9 @@ class BlinkDetector:
             base_options=BaseOptions(model_asset_path=str(self._model_path)),
             running_mode=RunningMode.VIDEO,
             num_faces=1,
-            min_face_detection_confidence=0.5,
-            min_face_presence_confidence=0.5,
-            min_tracking_confidence=0.5,
+            min_face_detection_confidence=0.42,
+            min_face_presence_confidence=0.42,
+            min_tracking_confidence=0.42,
             output_face_blendshapes=True,
             output_facial_transformation_matrixes=True,
         )
@@ -332,8 +373,8 @@ class BlinkDetector:
                 elif cat.category_name == "eyeBlinkRight":
                     right_score = float(cat.score)
 
-        # Bilateral score = min(left, right) to reject single-eye winks
-        bilateral_score = min(left_score, right_score)
+        # Fuse blendshapes with geometric EAR (rejects single-eye winks while boosting dim-light reliability)
+        bilateral_score = compute_bilateral_blink_score(landmarks, left_score, right_score)
 
         command, suppressed, label = self._fsm.update(
             bilateral_score=bilateral_score,

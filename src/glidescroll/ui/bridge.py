@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +32,11 @@ class ControllerQtBridge(QObject):
         super().__init__(parent)
         self._controller = controller
         self._unregisters: list[Callable[[], None]] = []
+        self._preview_lock = threading.Lock()
+        self._preview_in_flight: bool = False
+        self._last_preview_ts: float = 0.0
+        self._preview_min_interval: float = 1.0 / 20.0  # ~20 FPS UI preview cap
+        self._preview_stale_timeout: float = 0.25
 
         # Wire controller callbacks to Qt signals
         self._unregisters.append(
@@ -70,13 +77,30 @@ class ControllerQtBridge(QObject):
     def _handle_notification(self, msg: str) -> None:
         self.notification.emit(msg)
 
+    def mark_preview_consumed(self) -> None:
+        """Mark the latest preview frame as consumed by the UI thread."""
+        with self._preview_lock:
+            self._preview_in_flight = False
+
     def _handle_preview_frame(
         self,
         rgb_frame: Any,
         preview_data: Any,
         metrics: FrameQualityMetrics,
     ) -> None:
-        self.previewFrameReady.emit(rgb_frame, preview_data, metrics)
+        now = time.perf_counter()
+        with self._preview_lock:
+            elapsed = now - self._last_preview_ts
+            if elapsed < self._preview_min_interval:
+                return
+            if self._preview_in_flight and elapsed < self._preview_stale_timeout:
+                # Drop stale preview frame while UI is still rendering previous one
+                return
+            self._preview_in_flight = True
+            self._last_preview_ts = now
+
+        safe_frame = rgb_frame.copy() if hasattr(rgb_frame, "copy") else rgb_frame
+        self.previewFrameReady.emit(safe_frame, preview_data, metrics)
 
     def report_camera_busy(self, reason: str) -> None:
         """Emit camera busy notification signal."""

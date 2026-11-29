@@ -15,12 +15,13 @@ logger = logging.getLogger(__name__)
 class CameraManager:
     """Manages OpenCV VideoCapture lifecycle with OS-native backends and warmup frames."""
 
-    def __init__(self, camera_index: int = 0, warmup_frames: int = 8) -> None:
+    def __init__(self, camera_index: int = 0, warmup_frames: int = 8, max_width: int = 640) -> None:
         self._camera_index = camera_index
         self._warmup_frames = max(0, warmup_frames)
+        self._max_width = max(160, max_width)
         self._cap: cv2.VideoCapture | None = None
-        self._width: int = 320
-        self._height: int = 240
+        self._width: int = 640
+        self._height: int = 480
 
     @property
     def camera_index(self) -> int:
@@ -41,7 +42,7 @@ class CameraManager:
         """Return True if the camera handle is active and open."""
         return self._cap is not None and self._cap.isOpened()
 
-    def open(self, width: int = 320, height: int = 240, fps: int = 22) -> bool:
+    def open(self, width: int = 640, height: int = 480, fps: int = 30) -> bool:
         """Open camera handle with native OS backend and discard warmup frames.
 
         Args:
@@ -102,7 +103,7 @@ class CameraManager:
             try:
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(width))
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(height))
-                cap.set(cv2.CAP_PROP_FPS, 30.0)
+                cap.set(cv2.CAP_PROP_FPS, float(max(1, fps)))
             except Exception as prop_exc:
                 logger.debug("Error configuring camera geometry/fps properties: %s", prop_exc)
 
@@ -138,6 +139,14 @@ class CameraManager:
         if not ret or frame is None:
             return None
 
+        # Immediately downscale oversized camera frames (e.g., 720p/1080p AVFoundation feeds)
+        # before RGB conversion, enhancement, and MediaPipe inference.
+        h, w = frame.shape[:2]
+        if w > self._max_width:
+            target_w = self._max_width
+            target_h = max(1, int(round(h * (target_w / float(w)))))
+            frame = cv2.resize(frame, (target_w, target_h), interpolation=cv2.INTER_AREA)
+
         # Convert BGR to RGB
         rgb: NDArray[Any] = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         return rgb
@@ -156,7 +165,12 @@ class CameraManager:
     def list_available_cameras(max_probe: int = 4) -> list[int]:
         """Probe indices 0..max_probe-1 and return indices of functioning webcams."""
         available: list[int] = []
-        backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+        if sys.platform == "win32":
+            backend = cv2.CAP_DSHOW
+        elif sys.platform == "darwin":
+            backend = cv2.CAP_AVFOUNDATION
+        else:
+            backend = cv2.CAP_ANY
 
         for idx in range(max_probe):
             try:

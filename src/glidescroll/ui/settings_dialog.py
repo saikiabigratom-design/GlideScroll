@@ -313,7 +313,7 @@ class SettingsDialog(QDialog):
         form.addRow("Scroll Glide Duration:", duration_box)
 
         # Head-Pose Guard Checkbox
-        self._chk_head_guard = QCheckBox("Suppress blinks when looking down at keyboard (Pitch < -18°)")
+        self._chk_head_guard = QCheckBox("Suppress blinks when looking down at keyboard (Pitch < -28°)")
         form.addRow("Head-Pose Guard:", self._chk_head_guard)
 
         # Calibrated Thresholds Info
@@ -395,6 +395,9 @@ class SettingsDialog(QDialog):
         self._slider_step.setValue(cfg.blink.step_pixels)
         self._slider_step_duration.setValue(cfg.blink.step_duration_ms)
         self._chk_head_guard.setChecked(cfg.blink.head_pose_guard_enabled)
+        self._chk_head_guard.setText(
+            f"Suppress blinks when looking down at keyboard (Pitch < -{int(round(cfg.blink.max_down_pitch_deg))}°)"
+        )
         self._lbl_blink_info.setText(
             f"Close: {cfg.blink.close_threshold:.3f} | Open: {cfg.blink.open_threshold:.3f} | "
             f"Quick Max: {cfg.blink.quick_blink_max_ms}ms | Slow Min: {cfg.blink.slow_blink_min_ms}ms"

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+from unittest.mock import MagicMock, patch
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 
 from glidescroll.core.models import PillVisualState
-from glidescroll.ui.status_pill import StatusPillWidget
+from glidescroll.ui.status_pill import StatusPillWidget, configure_macos_overlay_window
 
 
 def test_status_pill_window_flags(qtbot: object) -> None:
@@ -15,7 +18,10 @@ def test_status_pill_window_flags(qtbot: object) -> None:
 
     assert bool(flags & Qt.WindowType.FramelessWindowHint)
     assert bool(flags & Qt.WindowType.WindowStaysOnTopHint)
-    assert bool(flags & Qt.WindowType.Tool)
+    if sys.platform == "darwin":
+        assert (flags & Qt.WindowType.WindowType_Mask) != Qt.WindowType.Tool
+    else:
+        assert (flags & Qt.WindowType.WindowType_Mask) == Qt.WindowType.Tool
     assert bool(flags & Qt.WindowType.WindowTransparentForInput)
     assert bool(flags & Qt.WindowType.WindowDoesNotAcceptFocus)
 
@@ -24,6 +30,53 @@ def test_status_pill_window_flags(qtbot: object) -> None:
     assert pill.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     pill.close()
+
+
+def test_status_pill_macos_window_flags_and_native_nswindow(qtbot: object) -> None:
+    """Verify macOS omits Qt.Tool and configures native NSWindow overlay attributes."""
+    with patch("sys.platform", "darwin"):
+        pill = StatusPillWidget(corner="bottom_right", always_show_pill=True)
+        flags = pill.windowFlags()
+        assert bool(flags & Qt.WindowType.FramelessWindowHint)
+        assert bool(flags & Qt.WindowType.WindowStaysOnTopHint)
+        assert (flags & Qt.WindowType.WindowType_Mask) != Qt.WindowType.Tool
+        assert bool(flags & Qt.WindowType.WindowDoesNotAcceptFocus)
+        pill.close()
+
+        # Offscreen guard returns False without crashing
+        with patch.object(QGuiApplication, "platformName", return_value="offscreen"):
+            assert configure_macos_overlay_window(12345) is False
+
+        # Mocked AppKit / objc under cocoa QPA configures NSWindow cleanly
+        mock_ns_window = MagicMock()
+        mock_ns_view = MagicMock()
+        mock_ns_view.window.return_value = mock_ns_window
+
+        mock_objc = MagicMock()
+        mock_objc.objc_object.return_value = mock_ns_view
+
+        mock_appkit = MagicMock()
+        mock_appkit.NSFloatingWindowLevel = 3
+        mock_appkit.NSWindowCollectionBehaviorCanJoinAllSpaces = 1 << 0
+        mock_appkit.NSWindowCollectionBehaviorFullScreenAuxiliary = 1 << 8
+        mock_appkit.NSWindowCollectionBehaviorStationary = 1 << 4
+
+        with (
+            patch.object(QGuiApplication, "platformName", return_value="cocoa"),
+            patch.dict(sys.modules, {"AppKit": mock_appkit, "objc": mock_objc}),
+        ):
+            assert configure_macos_overlay_window(99999) is True
+
+        mock_objc.objc_object.assert_called_once_with(c_void_p=99999)
+        mock_ns_window.setHidesOnDeactivate_.assert_called_once_with(False)
+        mock_ns_window.setLevel_.assert_called_once_with(3)
+        expected_behavior = (
+            mock_appkit.NSWindowCollectionBehaviorCanJoinAllSpaces
+            | mock_appkit.NSWindowCollectionBehaviorFullScreenAuxiliary
+            | mock_appkit.NSWindowCollectionBehaviorStationary
+        )
+        mock_ns_window.setCollectionBehavior_.assert_called_once_with(expected_behavior)
+        mock_ns_window.setIgnoresMouseEvents_.assert_called_once_with(True)
 
 
 def test_status_pill_corner_repositioning(qtbot: object) -> None:

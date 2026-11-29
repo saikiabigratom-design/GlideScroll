@@ -84,12 +84,12 @@ class LiveCameraPreviewWidget(QWidget):
 
         # 1. Render Video Frame (or dark placeholder if waiting)
         if self._current_image is not None and not self._current_image.isNull():
-            # Scale preserving aspect ratio
+            # Scale preserving aspect ratio (FastTransformation avoids Retina main-thread lag)
             scaled_pix = QPixmap.fromImage(self._current_image).scaled(
                 int(widget_w),
                 int(widget_h),
                 Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation,
+                Qt.TransformationMode.FastTransformation,
             )
             # Center crop
             sx = (scaled_pix.width() - int(widget_w)) // 2

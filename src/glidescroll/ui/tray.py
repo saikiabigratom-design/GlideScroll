@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -43,24 +44,31 @@ def create_tray_icon(mode: str | AppMode) -> QIcon:
         accent_color = QColor("#EF4444")
     else:  # PAUSED
         bg_color = QColor("#1E293B")
-        border_color = QColor("#64748B")
-        accent_color = QColor("#94A3B8")
+        border_color = QColor("#CBD5E1") if sys.platform == "darwin" else QColor("#64748B")
+        accent_color = QColor("#F8FAFC") if sys.platform == "darwin" else QColor("#94A3B8")
 
     icon = QIcon()
-    for size in (16, 24, 32, 48, 64):
+    # Standard sizes + macOS Retina menu bar sizes (22pt @1x, 44px @2x)
+    icon_specs: list[tuple[int, float]] = [(s, 1.0) for s in (16, 24, 32, 48, 64)]
+    if sys.platform == "darwin":
+        icon_specs.extend([(22, 1.0), (44, 2.0)])
+
+    for size, dpr in icon_specs:
         pix = QPixmap(size, size)
+        pix.setDevicePixelRatio(dpr)
         pix.fill(Qt.GlobalColor.transparent)
 
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        s = float(size)
+        # Draw in logical coordinates (size / dpr) when dpr > 1
+        s = float(size) / dpr
         pad = max(1.0, s * 0.06)
         radius = s * 0.28
 
-        # 1. Outer container with contrasting border (crisp on black & white taskbars)
+        # 1. Outer container with contrasting border (crisp on black & white taskbars/menu bars)
         painter.setBrush(bg_color)
-        pen = QPen(border_color, max(1.0, s * 0.08))
+        pen = QPen(border_color, max(1.2, s * 0.09))
         painter.setPen(pen)
         rect = QRectF(pad, pad, s - 2 * pad, s - 2 * pad)
         painter.drawRoundedRect(rect, radius, radius)
@@ -135,6 +143,9 @@ def create_tray_icon(mode: str | AppMode) -> QIcon:
         painter.end()
         icon.addPixmap(pix)
 
+    if sys.platform == "darwin":
+        icon.setIsMask(False)
+
     return icon
 
 
@@ -171,9 +182,16 @@ class GlideScrollTrayIcon(QSystemTrayIcon):
         self.update_mode(self._bridge.controller.mode.value)
 
         # Ensure visible
-        if not QSystemTrayIcon.isSystemTrayAvailable():
+        tray_available = QSystemTrayIcon.isSystemTrayAvailable()
+        if not tray_available:
             logger.warning("System tray is not available on this platform.")
         self.show()
+        logger.info(
+            "Tray initialized (available=%s, visible=%s, platform=%s)",
+            tray_available,
+            self.isVisible(),
+            sys.platform,
+        )
 
     def _setup_menu(self) -> None:
         """Construct the context menu actions."""

@@ -55,14 +55,14 @@ def test_default_config_matches_prd() -> None:
     assert cfg.blink.quick_blink_min_ms == 80
     assert cfg.blink.quick_blink_max_ms == 260
     assert cfg.blink.slow_blink_min_ms == 300
-    assert cfg.blink.slow_blink_max_ms == 650
-    assert cfg.blink.long_close_ignore_ms == 750
+    assert cfg.blink.slow_blink_max_ms == 850
+    assert cfg.blink.long_close_ignore_ms == 1000
     assert cfg.blink.double_blink_window_ms == 500
     assert cfg.blink.cooldown_ms == 400
     assert cfg.blink.step_pixels == 160
     assert cfg.blink.step_duration_ms == 650
     assert cfg.blink.head_pose_guard_enabled is True
-    assert cfg.blink.max_down_pitch_deg == 18.0
+    assert cfg.blink.max_down_pitch_deg == 28.0
     assert cfg.blink.max_yaw_deg == 25.0
 
 

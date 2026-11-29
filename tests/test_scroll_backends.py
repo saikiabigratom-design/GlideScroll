@@ -79,18 +79,41 @@ def test_win32_scroll_backend_mock() -> None:
 
 
 def test_quartz_scroll_backend_mock() -> None:
-    """Verify QuartzScrollBackend dispatches CGEvent on macOS."""
+    """Verify QuartzScrollBackend uses CGEventSource, pixel units, and SubPixelAccumulator."""
+    mock_source = MagicMock()
     mock_quartz = MagicMock()
     mock_quartz.kCGScrollEventUnitPixel = 0
     mock_quartz.kCGHIDEventTap = 0
+    mock_quartz.kCGEventSourceStateHIDSystemState = 1
+    mock_quartz.CGEventSourceCreate.return_value = mock_source
     mock_quartz.CGEventCreateScrollWheelEvent.return_value = "mock_event"
 
     with patch.dict(sys.modules, {"Quartz": mock_quartz}):
         backend = QuartzScrollBackend()
+        mock_quartz.CGEventSourceCreate.assert_called_once_with(
+            mock_quartz.kCGEventSourceStateHIDSystemState
+        )
+
+        # Sub-pixel accumulation: 0.4 + 0.4 -> 0 events, + 0.4 -> 1 px scroll down (-1)
+        backend.scroll_pixels(0.4)
+        backend.scroll_pixels(0.4)
+        mock_quartz.CGEventCreateScrollWheelEvent.assert_not_called()
+        backend.scroll_pixels(0.4)
+        mock_quartz.CGEventCreateScrollWheelEvent.assert_called_once_with(
+            mock_source,
+            mock_quartz.kCGScrollEventUnitPixel,
+            1,
+            -1,
+        )
+
+        mock_quartz.CGEventCreateScrollWheelEvent.reset_mock()
+        mock_quartz.CGEventPost.reset_mock()
+        backend.reset()
+
         backend.scroll_pixels(10.0)
 
         mock_quartz.CGEventCreateScrollWheelEvent.assert_called_once_with(
-            None,
+            mock_source,
             mock_quartz.kCGScrollEventUnitPixel,
             1,
             -10,

@@ -281,6 +281,7 @@ class SetupWizardDialog(QDialog):
         metrics: FrameQualityMetrics,
     ) -> None:
         """Forward live frame to preview widget and inspect gesture feedback."""
+        self._bridge.mark_preview_consumed()
         self._frames_received += 1
         self._preview_widget.update_frame(rgb_frame, preview_data, metrics)
 

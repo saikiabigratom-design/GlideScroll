@@ -53,6 +53,23 @@ def test_camera_manager_open_warmup_and_release() -> None:
         mock_cap.release.assert_called_once()
 
 
+def test_camera_manager_downscales_oversized_frame() -> None:
+    """Verify oversized 720p/1080p camera feeds are downscaled to <= max_width before processing."""
+    camera = CameraManager(camera_index=0, warmup_frames=1, max_width=640)
+
+    mock_cap = MagicMock()
+    mock_cap.isOpened.return_value = True
+    hd_frame = np.full((720, 1280, 3), 100, dtype=np.uint8)
+    mock_cap.read.return_value = (True, hd_frame)
+
+    with patch("cv2.VideoCapture", return_value=mock_cap):
+        assert camera.open(width=640, height=480, fps=30) is True
+        rgb = camera.read_rgb()
+        assert rgb is not None
+        assert rgb.shape == (360, 640, 3)
+        camera.release()
+
+
 def test_vision_worker_mutual_exclusion_and_pause_release() -> None:
     """Verify VisionWorker unloads prior model before loading next and releases camera on pause."""
     mock_camera = MagicMock(spec=CameraManager)

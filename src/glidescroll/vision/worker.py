@@ -66,6 +66,8 @@ class VisionWorker(StoppableWorker):
         self._active_mode: AppMode = AppMode.PAUSED
 
         self._preview_listener: PreviewCallback | None = None
+        self._last_preview_emit_ts: float = 0.0
+        self._preview_min_interval: float = 1.0 / 20.0  # Cap preview callbacks at ~20 FPS
         self._rate_tracker = RollingRateTracker(window_size=30)
         self._consecutive_read_failures: int = 0
         self._last_subject_seen_ts: float = 0.0
@@ -102,6 +104,7 @@ class VisionWorker(StoppableWorker):
         """Register or clear live camera preview tap (zero copy overhead when None)."""
         with self._lock:
             self._preview_listener = callback
+            self._last_preview_emit_ts = 0.0
 
     def update_config(self, config: AppConfig) -> None:
         """Update configuration parameters live."""
@@ -158,19 +161,13 @@ class VisionWorker(StoppableWorker):
                         continue
 
                 # Determine resolution
-                with self._lock:
-                    has_preview = self._preview_listener is not None
-
-                if has_preview:
-                    width, height = 640, 480
-                elif active == AppMode.PINCH:
-                    width, height = 320, 240
-                else:
-                    width, height = 480, 360
+                # Request lightweight 640x480 @ 30 FPS (CameraManager downscales larger feeds)
+                width, height = 640, 480
+                open_fps = max(30, int(self._config.general.active_fps))
 
                 # 1. Ensure camera is open
                 if not self._camera.is_open:
-                    ok = self._camera.open(width=width, height=height, fps=self._config.general.active_fps)
+                    ok = self._camera.open(width=width, height=height, fps=open_fps)
                     if not ok:
                         self._consecutive_read_failures += 1
                         if self._consecutive_read_failures >= 10:
@@ -233,7 +230,8 @@ class VisionWorker(StoppableWorker):
                         if pinch_result.hand_detected:
                             self._last_subject_seen_ts = time.perf_counter()
                         self._on_pinch_result(pinch_result)
-                        if preview_cb is not None:
+                        if preview_cb is not None and (loop_start - self._last_preview_emit_ts) >= self._preview_min_interval:
+                            self._last_preview_emit_ts = loop_start
                             preview_cb(enhanced_frame, pinch_result, metrics)
 
                 elif active == AppMode.BLINK:
@@ -242,7 +240,8 @@ class VisionWorker(StoppableWorker):
                         if blink_result.face_detected:
                             self._last_subject_seen_ts = time.perf_counter()
                         self._on_blink_result(blink_result)
-                        if preview_cb is not None:
+                        if preview_cb is not None and (loop_start - self._last_preview_emit_ts) >= self._preview_min_interval:
+                            self._last_preview_emit_ts = loop_start
                             preview_cb(enhanced_frame, blink_result, metrics)
 
                 # 6. Adaptive FPS pacing with accurate deadline sleeping

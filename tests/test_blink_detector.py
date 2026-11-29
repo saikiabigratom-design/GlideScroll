@@ -1,7 +1,9 @@
 """Unit tests for Blink Mode duration FSM, head-pose suppression, and FaceLandmarker integration."""
 
+from dataclasses import dataclass
+
 from glidescroll.core.models import BlinkConfig
-from glidescroll.vision.blink_detector import BlinkDetector, BlinkFSM
+from glidescroll.vision.blink_detector import BlinkDetector, BlinkFSM, compute_bilateral_blink_score
 
 
 def test_single_natural_blink_ignored() -> None:
@@ -122,3 +124,64 @@ def test_blink_detector_lifecycle() -> None:
 
     detector.close()
     assert not detector.is_loaded
+
+
+def test_blink_laptop_posture_pitch_tolerance_and_slow_range() -> None:
+    """Verify normal laptop viewing pitch (-15 to -22 deg) works while keyboard gaze (-32 deg) suppresses."""
+    fsm = BlinkFSM(BlinkConfig())  # Default max_down_pitch_deg=28.0, slow_blink_max_ms=850
+
+    # Normal MacBook posture (-18 deg and -22 deg) must NOT suppress a slow 700 ms blink
+    fsm.update(0.85, 1000, pitch_deg=-18.0)
+    fsm.update(0.85, 1350, pitch_deg=-22.0)
+    cmd, supp, label = fsm.update(0.15, 1700, pitch_deg=-18.0)
+
+    assert cmd == "down"
+    assert supp is False
+    assert "Scroll Down" in label
+
+    # Clear downward keyboard glance (-32 deg) MUST suppress
+    fsm.update(0.90, 2500, pitch_deg=-32.0)
+    cmd_supp, supp2, label2 = fsm.update(0.10, 2900, pitch_deg=-32.0)
+    assert cmd_supp is None
+    assert supp2 is True
+    assert "Suppressed" in label2
+
+
+@dataclass
+class _MeshPt:
+    x: float
+    y: float
+
+
+def _make_eye_landmarks(left_ear: float, right_ear: float) -> list[_MeshPt]:
+    pts = [_MeshPt(0.5, 0.5) for _ in range(400)]
+    # Left eye horizontal corners (33, 133), vertical (159, 145)
+    pts[33] = _MeshPt(0.30, 0.40)
+    pts[133] = _MeshPt(0.40, 0.40)
+    pts[159] = _MeshPt(0.35, 0.40 - (0.10 * left_ear) / 2.0)
+    pts[145] = _MeshPt(0.35, 0.40 + (0.10 * left_ear) / 2.0)
+
+    # Right eye horizontal corners (362, 263), vertical (386, 374)
+    pts[362] = _MeshPt(0.60, 0.40)
+    pts[263] = _MeshPt(0.70, 0.40)
+    pts[386] = _MeshPt(0.65, 0.40 - (0.10 * right_ear) / 2.0)
+    pts[374] = _MeshPt(0.65, 0.40 + (0.10 * right_ear) / 2.0)
+    return pts
+
+
+def test_compute_bilateral_blink_score_ear_fusion_and_wink_rejection() -> None:
+    """Verify EAR fusion catches dim-light bilateral blinks while rejecting single-eye winks."""
+    # Dim-light muted blendshapes (0.45 / 0.48) with closed geometric eyes (EAR=0.10)
+    closed_landmarks = _make_eye_landmarks(left_ear=0.10, right_ear=0.10)
+    score_closed = compute_bilateral_blink_score(closed_landmarks, 0.45, 0.48)
+    assert score_closed >= 0.80
+
+    # Open eyes (EAR=0.28, low blendshapes)
+    open_landmarks = _make_eye_landmarks(left_ear=0.28, right_ear=0.28)
+    score_open = compute_bilateral_blink_score(open_landmarks, 0.08, 0.10)
+    assert score_open < 0.20
+
+    # Single-eye wink (left closed, right open) -> rejected
+    wink_landmarks = _make_eye_landmarks(left_ear=0.10, right_ear=0.28)
+    score_wink = compute_bilateral_blink_score(wink_landmarks, 0.85, 0.08)
+    assert score_wink < 0.20

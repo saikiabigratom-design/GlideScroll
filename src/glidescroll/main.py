@@ -209,7 +209,9 @@ def main(argv: list[str] | None = None) -> int:
         config_store.config.general.camera_index = args.camera_index
 
     # Preflight OS permission & model verification check
-    _ = QApplication.instance() or QApplication(sys.argv)
+    qapp = QApplication.instance() or QApplication(sys.argv)
+    if isinstance(qapp, QApplication):
+        qapp.setQuitOnLastWindowClosed(False)
     cam_idx = config_store.config.general.camera_index
     if PreflightDialog.needs_preflight(camera_index=cam_idx):
         preflight = PreflightDialog(camera_index=cam_idx)

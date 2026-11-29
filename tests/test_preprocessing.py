@@ -76,3 +76,30 @@ def test_enhancer_performance_benchmark() -> None:
 
     print(f"\nAverage enhance latency: {avg_ms:.2f} ms")
     assert avg_ms < 3.0, f"FrameEnhancer exceeded 3.0 ms budget: {avg_ms:.2f} ms"
+
+
+def test_enhancer_low_light_and_blur_latency_budget() -> None:
+    """Verify full low-light + 3x3 unsharp enhancement on 640x480 frame stays under 10 ms."""
+    enhancer = FrameEnhancer(
+        VisionEnhancementConfig(
+            low_light_luma_threshold=85.0,
+            blur_laplacian_threshold=55.0,
+        )
+    )
+    # Uniform dim 640x480 frame -> triggers both low-light LUT+CLAHE and 3x3 unsharp mask
+    dim_blurry = np.full((480, 640, 3), 45, dtype=np.uint8)
+
+    # Warmup
+    for _ in range(3):
+        enhancer.enhance(dim_blurry)
+
+    iterations = 25
+    t0 = time.perf_counter()
+    for _ in range(iterations):
+        enhanced, metrics = enhancer.enhance(dim_blurry)
+    avg_ms = ((time.perf_counter() - t0) / iterations) * 1000.0
+
+    assert metrics.low_light_applied is True
+    assert metrics.blur_sharpen_applied is True
+    assert enhanced.shape == (480, 640, 3)
+    assert avg_ms < 10.0, f"Low-light + blur enhance took {avg_ms:.2f} ms (> 10.0 ms)"

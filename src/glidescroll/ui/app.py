@@ -6,6 +6,7 @@ import logging
 import sys
 from collections.abc import Callable
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from glidescroll.core.config import ConfigStore
@@ -200,7 +201,26 @@ class GlideScrollApp:
         self._controller.start()
         self._hotkeys.start()
         self._tray.show()
+        if sys.platform == "darwin":
+            # Ensure AppKit mounts the menu bar status item cleanly alongside startup dialogs
+            self._qapp.processEvents()
+            QTimer.singleShot(0, self._ensure_tray_visible)
+            QTimer.singleShot(300, self._ensure_tray_visible)
         self._is_running = True
+
+    def _ensure_tray_visible(self) -> None:
+        """Verify and assert system tray icon visibility after event loop starts."""
+        from PySide6.QtWidgets import QSystemTrayIcon
+
+        if not self._is_running:
+            return
+        if not self._tray.isVisible():
+            self._tray.show()
+        logger.info(
+            "Tray status check: available=%s, visible=%s",
+            QSystemTrayIcon.isSystemTrayAvailable(),
+            self._tray.isVisible(),
+        )
 
     def quit(self) -> None:
         """Deterministically tear down background workers and quit QApplication (REG-03)."""

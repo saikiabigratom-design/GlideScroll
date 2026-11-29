@@ -92,17 +92,19 @@ class FrameEnhancer:
         return output_frame, metrics
 
     def _update_telemetry(self, rgb_frame: NDArray[Any]) -> None:
-        """Measure frame luminance and Laplacian sharpness variance."""
-        # Convert to grayscale for fast metric computation
-        gray: NDArray[Any] = cv2.cvtColor(rgb_frame, cv2.COLOR_RGB2GRAY)
-        mean_luma = float(cv2.mean(gray)[0])
+        """Measure frame luminance via fast strided subsample and Laplacian sharpness variance."""
+        h, w = rgb_frame.shape[:2]
+        # Fast strided subsample for O(1)-like brightness evaluation
+        luma_sample = rgb_frame[::4, ::4] if (h >= 16 and w >= 16) else rgb_frame
+        sample_gray: NDArray[Any] = cv2.cvtColor(luma_sample, cv2.COLOR_RGB2GRAY)
+        mean_luma = float(cv2.mean(sample_gray)[0])
 
-        # Downscale gray slightly for faster Laplacian if frame is large
-        h, w = gray.shape
+        # Downscale before grayscale conversion for fast Laplacian blur check
         if w > 160 or h > 120:
-            lap_gray = cv2.resize(gray, (160, 120), interpolation=cv2.INTER_NEAREST)
+            small_rgb = cv2.resize(rgb_frame, (160, 120), interpolation=cv2.INTER_NEAREST)
+            lap_gray: NDArray[Any] = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2GRAY)
         else:
-            lap_gray = gray
+            lap_gray = cv2.cvtColor(rgb_frame, cv2.COLOR_RGB2GRAY)
 
         laplacian = cv2.Laplacian(lap_gray, cv2.CV_16S)
         blur_score = float(laplacian.var())
@@ -146,8 +148,8 @@ class FrameEnhancer:
         return res
 
     def _apply_unsharp_mask(self, rgb_frame: NDArray[Any]) -> NDArray[Any]:
-        """Apply unsharp mask using fast Gaussian blur difference."""
-        blurred = cv2.GaussianBlur(rgb_frame, (5, 5), sigmaX=1.5)
+        """Apply fast single-pass 3x3 Gaussian unsharp mask."""
+        blurred = cv2.GaussianBlur(rgb_frame, (3, 3), sigmaX=1.0)
         strength = self._config.unsharp_strength
         # Output = (1 + strength) * original - strength * blurred
         sharpened: NDArray[Any] = cv2.addWeighted(rgb_frame, 1.0 + strength, blurred, -strength, 0)

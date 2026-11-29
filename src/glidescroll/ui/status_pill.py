@@ -22,6 +22,39 @@ from glidescroll.core.models import PillVisualState
 logger = logging.getLogger(__name__)
 
 
+def configure_macos_overlay_window(view_id: int) -> bool:
+    """Configure native Cocoa NSWindow flags so the pill stays visible across all Spaces & apps."""
+    if sys.platform != "darwin":
+        return False
+
+    try:
+        platform_name = QGuiApplication.platformName()
+        if platform_name in {"offscreen", "minimal"}:
+            return False
+
+        import AppKit
+        import objc
+
+        ns_view = objc.objc_object(c_void_p=int(view_id))
+        ns_window = ns_view.window() if ns_view is not None else None
+        if ns_window is None:
+            return False
+
+        ns_window.setHidesOnDeactivate_(False)
+        ns_window.setLevel_(AppKit.NSFloatingWindowLevel)
+        behavior = (
+            AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+            | AppKit.NSWindowCollectionBehaviorStationary
+        )
+        ns_window.setCollectionBehavior_(behavior)
+        ns_window.setIgnoresMouseEvents_(True)
+        return True
+    except Exception as exc:
+        logger.debug("Failed to configure macOS NSWindow overlay behavior: %s", exc)
+        return False
+
+
 class StatusPillWidget(QWidget):
     """Semi-transparent, always-on-top, click-through corner status overlay."""
 
@@ -42,14 +75,17 @@ class StatusPillWidget(QWidget):
         self._direction: str = ""
         self._anim_phase: float = 0.0
 
-        # Configure click-through, non-focus-stealing window flags
-        self.setWindowFlags(
+        # Configure click-through, non-focus-stealing window flags.
+        # Omit Qt.Tool on macOS because Qt maps Qt.Tool to NSPanel(hidesOnDeactivate=True).
+        flags = (
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
             | Qt.WindowType.WindowTransparentForInput
             | Qt.WindowType.WindowDoesNotAcceptFocus
         )
+        if sys.platform != "darwin":
+            flags |= Qt.WindowType.Tool
+        self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -69,9 +105,18 @@ class StatusPillWidget(QWidget):
         self.reposition_to_corner(self._corner)
 
     def showEvent(self, event: Any) -> None:
-        """Enforce OS-level click-through transparency on Windows upon show."""
+        """Enforce OS-level click-through transparency and overlay persistence upon show."""
         super().showEvent(event)
         self._apply_win32_click_through()
+        self._apply_macos_overlay_behavior()
+
+    def _apply_macos_overlay_behavior(self) -> None:
+        """Apply native NSWindow overlay attributes on macOS so pill stays above all apps."""
+        if sys.platform == "darwin":
+            try:
+                configure_macos_overlay_window(int(self.winId()))
+            except Exception as exc:
+                logger.debug("Failed to retrieve winId for macOS overlay behavior: %s", exc)
 
     def _apply_win32_click_through(self) -> None:
         """Apply WS_EX_TRANSPARENT and WS_EX_NOACTIVATE styles via Win32 user32."""
@@ -127,6 +172,14 @@ class StatusPillWidget(QWidget):
         else:  # bottom_right (default)
             x = geo.right() - w - margin
             y = geo.bottom() - h - margin
+
+        # Clamp safely within available display geometry (including Retina displays)
+        min_x = geo.left() + margin
+        max_x = max(min_x, geo.right() - w - margin)
+        min_y = geo.top() + margin
+        max_y = max(min_y, geo.bottom() - h - margin)
+        x = max(min_x, min(max_x, x))
+        y = max(min_y, min(max_y, y))
 
         self.move(int(x), int(y))
 
@@ -263,7 +316,8 @@ class StatusPillWidget(QWidget):
             painter.drawEllipse(QPointF(dot_cx, dot_cy), dot_radius, dot_radius)
 
         # 3. Draw text label
-        font = QFont("Segoe UI", 9)
+        font_family = "SF Pro Text" if sys.platform == "darwin" else "Segoe UI"
+        font = QFont(font_family, 9)
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(QColor("#F8FAFC"))  # Crisp white text

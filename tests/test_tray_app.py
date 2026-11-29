@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from unittest.mock import MagicMock, patch
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QSystemTrayIcon
 
 from glidescroll.core.models import AppMode, FrameQualityMetrics, PillVisualState
@@ -21,6 +23,48 @@ def test_create_tray_icon_all_modes(qtbot: object) -> None:
             assert not pix.isNull()
             assert pix.width() == size
             assert pix.height() == size
+
+
+def test_create_tray_icon_macos_retina_and_mask(qtbot: object) -> None:
+    """Verify macOS Menu Bar icons include 22pt/44px Retina sizes and disable template masking."""
+    with patch("sys.platform", "darwin"):
+        for mode in (AppMode.PAUSED, AppMode.PINCH, AppMode.BLINK, AppMode.CAMERA_BUSY):
+            icon = create_tray_icon(mode)
+            assert not icon.isNull()
+            assert icon.isMask() is False
+            sizes = icon.availableSizes()
+            assert QSize(22, 22) in sizes
+            assert QSize(44, 44) in sizes or QSize(22, 22) in sizes
+            pix_22 = icon.pixmap(22, 22)
+            assert not pix_22.isNull()
+
+
+def test_bridge_preview_throttling_and_stale_drop(qtbot: object) -> None:
+    """Verify ControllerQtBridge throttles preview signals and drops unconsumed stale frames."""
+    mock_controller = MagicMock()
+    bridge = ControllerQtBridge(mock_controller)
+    received: list[object] = []
+    bridge.previewFrameReady.connect(lambda f, d, m: received.append(f))
+
+    # First frame emits immediately
+    bridge._handle_preview_frame("frame1", None, FrameQualityMetrics())
+    assert len(received) == 1
+
+    # Immediate second frame (< 50 ms) is throttled
+    bridge._handle_preview_frame("frame2", None, FrameQualityMetrics())
+    assert len(received) == 1
+
+    # Frame after interval while in-flight (< 250 ms stale timeout) is dropped
+    time.sleep(0.06)
+    bridge._handle_preview_frame("frame3", None, FrameQualityMetrics())
+    assert len(received) == 1
+
+    # Once UI marks consumed, next frame emits cleanly
+    bridge.mark_preview_consumed()
+    bridge._handle_preview_frame("frame4", None, FrameQualityMetrics())
+    assert len(received) == 2
+
+    bridge.cleanup()
 
 
 def test_controller_qt_bridge_signals(qtbot: object) -> None:

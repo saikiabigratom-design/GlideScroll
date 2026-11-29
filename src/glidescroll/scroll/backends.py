@@ -158,6 +158,9 @@ class QuartzScrollBackend:
         import Quartz
 
         self._quartz = Quartz
+        self._event_source: Any = None
+        if hasattr(Quartz, "CGEventSourceCreate") and hasattr(Quartz, "kCGEventSourceStateHIDSystemState"):
+            self._event_source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
         self._accumulator = SubPixelAccumulator(unit_scale=1.0)
 
     def scroll_pixels(self, delta_y: float) -> None:
@@ -169,7 +172,7 @@ class QuartzScrollBackend:
         # On macOS Quartz:
         # Negative units scroll down; positive units scroll up
         event = self._quartz.CGEventCreateScrollWheelEvent(
-            None,
+            self._event_source,
             self._quartz.kCGScrollEventUnitPixel,
             1,
             -units,

@@ -122,14 +122,14 @@ class BlinkConfig:
     quick_blink_min_ms: int = 80
     quick_blink_max_ms: int = 260
     slow_blink_min_ms: int = 300
-    slow_blink_max_ms: int = 650
-    long_close_ignore_ms: int = 750
+    slow_blink_max_ms: int = 850
+    long_close_ignore_ms: int = 1000
     double_blink_window_ms: int = 500
     cooldown_ms: int = 400
     step_pixels: int = 160
     step_duration_ms: int = 650
     head_pose_guard_enabled: bool = True
-    max_down_pitch_deg: float = 18.0
+    max_down_pitch_deg: float = 28.0
     max_yaw_deg: float = 25.0
 
 
@@ -202,14 +202,14 @@ class AppConfig:
             quick_blink_min_ms=int(blink_raw.get("quick_blink_min_ms", 80)),
             quick_blink_max_ms=int(blink_raw.get("quick_blink_max_ms", 260)),
             slow_blink_min_ms=int(blink_raw.get("slow_blink_min_ms", 300)),
-            slow_blink_max_ms=int(blink_raw.get("slow_blink_max_ms", 650)),
-            long_close_ignore_ms=int(blink_raw.get("long_close_ignore_ms", 750)),
+            slow_blink_max_ms=int(blink_raw.get("slow_blink_max_ms", 850)),
+            long_close_ignore_ms=int(blink_raw.get("long_close_ignore_ms", 1000)),
             double_blink_window_ms=int(blink_raw.get("double_blink_window_ms", 500)),
             cooldown_ms=int(blink_raw.get("cooldown_ms", 400)),
-            step_pixels=int(blink_raw.get("step_pixels", 360)),
-            step_duration_ms=int(blink_raw.get("step_duration_ms", 250)),
+            step_pixels=int(blink_raw.get("step_pixels", 160)),
+            step_duration_ms=int(blink_raw.get("step_duration_ms", 650)),
             head_pose_guard_enabled=bool(blink_raw.get("head_pose_guard_enabled", True)),
-            max_down_pitch_deg=float(blink_raw.get("max_down_pitch_deg", 18.0)),
+            max_down_pitch_deg=float(blink_raw.get("max_down_pitch_deg", 28.0)),
             max_yaw_deg=float(blink_raw.get("max_yaw_deg", 25.0)),
         )
 
